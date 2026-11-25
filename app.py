@@ -1,4 +1,5 @@
 import os
+import re
 from decimal import Decimal, InvalidOperation
 
 import requests
@@ -9,7 +10,71 @@ app = Flask(__name__)
 #app.secret_key = os.environ.get("FLASK_SECRET_KEY", "dev-only-change-me")
 app.secret_key = "poc-secret-key"  # fine for a local PoC
 
-FAKE_STORE = "https://fakestoreapi.com/products"
+# Catalog endpoint. Override with FAKESTORE_BASE_URL (e.g. a local stub in CI).
+FAKE_STORE = os.environ.get("FAKESTORE_BASE_URL", "https://fakestoreapi.com").rstrip("/") + "/products"
+
+# ---------------------------------------------------------------------------
+# UI variants (test-only). Same behavior, different hooks/locators, used to
+# benchmark the self-healing pipeline. Default "v1" leaves the HTML untouched.
+#   v1          -> contract documented in the README (default)
+#   v2-rename   -> data-testid values and data-product-id renamed
+#   v2-nohook   -> all data-* hooks removed (only text/role/structure remain)
+# ---------------------------------------------------------------------------
+UI_VARIANT = os.environ.get("UI_VARIANT", "v1")
+VALID_VARIANTS = {"v1", "v2-rename", "v2-nohook"}
+if UI_VARIANT not in VALID_VARIANTS:
+    raise RuntimeError(f"Unknown UI_VARIANT={UI_VARIANT!r}. Valid: {sorted(VALID_VARIANTS)}")
+
+_TESTID_EXACT = {
+    "product-card": "item-card",
+    "products-empty": "no-products",
+    "cart-link": "nav-cart",
+    "cart-row": "line-item",
+    "cart-empty": "empty-cart",
+    "checkout-btn": "btn-checkout",
+    "checkout-name": "input-customer-name",
+    "confirm-order": "btn-place-order",
+    "order-confirmed": "order-success",
+    "flash": "alert",
+}
+_TESTID_PREFIX = (
+    ("add-to-cart-", "btn-add-"),
+    ("remove-from-cart-", "btn-del-"),
+    ("cart-qty-", "line-qty-"),
+)
+_TESTID_RE = re.compile(r'data-testid=(["\'])(.*?)\1')
+_STRIP_RE = re.compile(r'\sdata-(?:testid|product-id|category)=(["\']).*?\1')
+
+
+def _rename_testid(value):
+    if value in _TESTID_EXACT:
+        return _TESTID_EXACT[value]
+    for old, new in _TESTID_PREFIX:
+        if value.startswith(old):
+            return new + value[len(old):]
+    return value
+
+
+def _apply_variant(html):
+    if UI_VARIANT == "v2-rename":
+        html = _TESTID_RE.sub(lambda m: f'data-testid={m.group(1)}{_rename_testid(m.group(2))}{m.group(1)}', html)
+        return html.replace("data-product-id=", "data-pid=")
+    if UI_VARIANT == "v2-nohook":
+        return _STRIP_RE.sub("", html)
+    return html
+
+
+@app.after_request
+def ui_variant_hook(response):
+    response.headers["X-UI-Variant"] = UI_VARIANT
+    if UI_VARIANT != "v1" and response.mimetype == "text/html" and not response.direct_passthrough:
+        response.set_data(_apply_variant(response.get_data(as_text=True)))
+    return response
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok", "variant": UI_VARIANT}
 
 
 def fetch_products():
