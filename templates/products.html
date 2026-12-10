@@ -4,6 +4,26 @@
 {% block content %}
 <h1>Products</h1>
 
+{% if ui_variant == 'v2-restructure' %}
+<ul class="product-grid">
+  {% for product in products %}
+    <li class="card tile" data-testid="product-card" data-product-id="{{ product.id }}">
+      <img src="{{ product.image }}" alt="" loading="lazy">
+      <h3>{{ product.title }}</h3>
+      <div class="meta">
+        <span class="price">${{ "%.2f"|format(product.price) }}</span>
+        <form method="post" action="{{ url_for('add_to_cart', product_id=product.id) }}">
+          <div class="actions">
+            <button type="submit" data-testid="add-to-cart-{{ product.id }}">Add to cart</button>
+          </div>
+        </form>
+      </div>
+    </li>
+  {% else %}
+    <li data-testid="products-empty">No products are available right now.</li>
+  {% endfor %}
+</ul>
+{% else %}
 <div class="product-grid">
   {% for product in products %}
     <article class="card" data-testid="product-card" data-product-id="{{ product.id }}">
@@ -18,4 +38,5 @@
     <p data-testid="products-empty">No products are available right now.</p>
   {% endfor %}
 </div>
+{% endif %}
 {% endblock %}

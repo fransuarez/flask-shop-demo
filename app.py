@@ -19,9 +19,10 @@ FAKE_STORE = os.environ.get("FAKESTORE_BASE_URL", "https://fakestoreapi.com").rs
 #   v1          -> contract documented in the README (default)
 #   v2-rename   -> data-testid values and data-product-id renamed
 #   v2-nohook   -> all data-* hooks removed (only text/role/structure remain)
+#   v2-restructure -> hooks renamed AND the DOM reorganised (see templates)
 # ---------------------------------------------------------------------------
 UI_VARIANT = os.environ.get("UI_VARIANT", "v1")
-VALID_VARIANTS = {"v1", "v2-rename", "v2-nohook"}
+VALID_VARIANTS = {"v1", "v2-rename", "v2-nohook", "v2-restructure"}
 if UI_VARIANT not in VALID_VARIANTS:
     raise RuntimeError(f"Unknown UI_VARIANT={UI_VARIANT!r}. Valid: {sorted(VALID_VARIANTS)}")
 
@@ -56,12 +57,18 @@ def _rename_testid(value):
 
 
 def _apply_variant(html):
-    if UI_VARIANT == "v2-rename":
+    if UI_VARIANT in ("v2-rename", "v2-restructure"):
         html = _TESTID_RE.sub(lambda m: f'data-testid={m.group(1)}{_rename_testid(m.group(2))}{m.group(1)}', html)
         return html.replace("data-product-id=", "data-pid=")
     if UI_VARIANT == "v2-nohook":
         return _STRIP_RE.sub("", html)
     return html
+
+
+@app.context_processor
+def inject_ui_variant():
+    # Templates switch markup on this value (only v2-restructure changes the DOM).
+    return {"ui_variant": UI_VARIANT}
 
 
 @app.after_request

@@ -5,6 +5,34 @@
 <h1>Your cart</h1>
 
 {% if cart_items %}
+  {% if ui_variant == 'v2-restructure' %}
+  <ul class="cart-lines">
+    {% for item in cart_items %}
+      <li class="cart-row" data-testid="cart-row" data-product-id="{{ item.product.id }}">
+        <img src="{{ item.product.image }}" alt="" loading="lazy">
+        <div class="line-body">
+          <h3>{{ item.product.title }}</h3>
+          <dl>
+            <dt>Quantity</dt>
+            <dd data-testid="cart-qty-{{ item.product.id }}">{{ item.quantity }}</dd>
+            <dt>Subtotal</dt>
+            <dd>${{ "%.2f"|format(item.subtotal) }}</dd>
+          </dl>
+          <form method="post" action="{{ url_for('remove_from_cart', product_id=item.product.id) }}">
+            <div class="actions">
+              <button class="secondary" type="submit" data-testid="remove-from-cart-{{ item.product.id }}">Remove</button>
+            </div>
+          </form>
+        </div>
+      </li>
+    {% endfor %}
+  </ul>
+
+  <p class="total">Total: ${{ "%.2f"|format(total) }}</p>
+  <div class="actions">
+    <a class="button-link" href="{{ url_for('checkout') }}" data-testid="checkout-btn">Continue to checkout</a>
+  </div>
+  {% else %}
   {% for item in cart_items %}
     <article class="cart-row" data-testid="cart-row" data-product-id="{{ item.product.id }}">
       <img src="{{ item.product.image }}" alt="" loading="lazy">
@@ -21,8 +49,13 @@
 
   <p class="total">Total: ${{ "%.2f"|format(total) }}</p>
   <a class="button-link" href="{{ url_for('checkout') }}" data-testid="checkout-btn">Continue to checkout</a>
+  {% endif %}
 {% else %}
+  {% if ui_variant == 'v2-restructure' %}
+  <div role="status" data-testid="cart-empty"><p>Your cart is empty.</p></div>
+  {% else %}
   <p data-testid="cart-empty">Your cart is empty.</p>
+  {% endif %}
   <a href="{{ url_for('products') }}">Browse products</a>
 {% endif %}
 {% endblock %}

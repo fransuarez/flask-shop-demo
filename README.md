@@ -28,6 +28,7 @@ hybrid API + UI test suite.
 - [Session Model](#session-model)
 - [Configuration](#configuration)
 - [Testing Hooks](#testing-hooks)
+- [UI Variants](#ui-variants)
 - [Project Structure](#project-structure)
 - [Known Limitations](#known-limitations)
 - [Related Repository](#related-repository)
@@ -76,6 +77,16 @@ python app.py
 test/CI run, prefer `flask run` with `FLASK_DEBUG=0` so template edits do not
 trigger auto-reload mid-scenario.
 
+To render a different DOM variant, set `UI_VARIANT` before the process starts —
+it is read once at import, so a running server cannot be switched:
+
+```bash
+UI_VARIANT=v2-restructure flask run --port 5001
+```
+
+An unrecognised value raises `RuntimeError` at startup rather than falling back
+to `v1`. See [UI Variants](#ui-variants).
+
 ## Routes
 
 All routes are defined in `app.py`. This table is the contract the test suite
@@ -90,6 +101,7 @@ README in the same PR.**
 | `POST` | `/cart/remove/<int:product_id>` | Removes the ID from `session["cart"]`, redirects to `/cart`. |
 | `GET` | `/checkout` | **If cart is empty → redirects to `/` with flash `"Your cart is empty."`**. Otherwise renders `checkout.html` with `completed=False`. |
 | `POST` | `/checkout` | Same empty-cart guard. Requires a non-empty form field `name`. Missing → flash `"Please enter your name."` and redirect to `/checkout` (**cart is not cleared**). Success → clears `session["cart"]`, renders `checkout.html` with `completed=True` and `order_name=<name>`. |
+| `GET` | `/health` | Returns `{"status": "ok", "variant": "<UI_VARIANT>"}`. JSON, so hook rewriting never touches it — use it to confirm which variant a server runs. |
 
 ## Session Model
 
@@ -118,8 +130,12 @@ There are no required environment variables for local use. `app.py` hardcodes:
 | Setting | Value | Notes |
 | :--- | :--- | :--- |
 | `app.secret_key` | `"poc-secret-key"` | **PoC only.** Must be replaced before any deployment. The commented-out `os.environ.get("FLASK_SECRET_KEY", …)` line shows the intended production shape. |
-| `FAKE_STORE` | `https://fakestoreapi.com/products` | Catalog endpoint. |
-| Port | `5000` (when run via `python app.py`) | `flask run` default is also `5000`. |
+| `FAKE_STORE` | `https://fakestoreapi.com/products` | Catalog endpoint. Overridable with `FAKESTORE_BASE_URL`, read at import. |
+| `UI_VARIANT` | `"v1"` | DOM variant to render. Read at import; unknown values raise. See [UI Variants](#ui-variants). |
+| Port | `5000` (when run via `python app.py`) | `flask run` default is also `5000`, but it falls back to `5001` if busy — pass `--port` when it matters. |
+
+`FAKESTORE_BASE_URL` defaults to `https://fakestoreapi.com`, so a local stub can
+be substituted without editing the source.
 
 Optional override for tests, if you prefer to keep the URL configurable:
 
@@ -152,14 +168,55 @@ Tests select by these only — never by CSS classes or XPath.
 
 If a hook is missing, add it here — never fall back to CSS or XPath in the tests.
 
+## UI Variants
+
+The app renders one of several DOM variants so the self-healing layer of
+`ai-native-qa-automation` can be benchmarked against a UI that moves.
+**Behavior is identical in every variant** — routes, status codes, session cart
+and flash text are unchanged. Only the hooks and, in one case, the structure
+differ. `UI_VARIANT` is read once at import; an unrecognised value raises
+`RuntimeError` instead of falling back to `v1`.
+
+| Value | What changes | Effect on the hooks above |
+| :--- | :--- | :--- |
+| `v1` (default) | Nothing | The *Testing Hooks* table, verbatim |
+| `v2-rename` | `data-testid` renamed, `data-product-id` → `data-pid` | Same elements, new names |
+| `v2-nohook` | All `data-testid`, `data-product-id`, `data-category` stripped | **No hooks remain** — text, roles, structure only |
+| `v2-restructure` | Renamed hooks **and** new DOM: header nav becomes `ul > li`, flash becomes `div[role="alert"]` wrapping `<strong>` | New names, new structure |
+
+Renaming is a post-response regex pass in `app.py` (`_apply_variant`), so variant
+hooks exist only in the served HTML — the templates always carry the `v1` names.
+
+For `v2-rename` and `v2-restructure`: `product-card`→`item-card`,
+`products-empty`→`no-products`, `cart-link`→`nav-cart`, `cart-row`→`line-item`,
+`cart-empty`→`empty-cart`, `checkout-btn`→`btn-checkout`,
+`checkout-name`→`input-customer-name`, `confirm-order`→`btn-place-order`,
+`order-confirmed`→`order-success`, `flash`→`alert`,
+`add-to-cart-<id>`→`btn-add-<id>`, `remove-from-cart-<id>`→`btn-del-<id>`,
+`cart-qty-<id>`→`line-qty-<id>`. `data-category` is preserved, so
+`[data-testid="alert"][data-category="error"]` is the v2 flash selector;
+`v2-nohook` strips it too, leaving `div[role="alert"]` as the only anchor.
+
+`base.html` emits the variant as a class on `<body>`, and `static/style.css`
+scopes the v2 layout rules to `.v2-restructure` — a list reset for the new nav
+and restored spacing for the `div` flash, which does not inherit the default
+paragraph margins the `v1` `<p class="notice">` gets. That class is styling
+metadata, not a hook; do not key locators on it. Every response also carries an
+`X-UI-Variant` header, and the test suite should check it before running
+scenarios — `v1` page objects against a `v2-nohook` server otherwise fail as
+missing elements rather than as the configuration mismatch it is.
+
 ## Project Structure
 
 ```
 flask-shop-demo/
-├── app.py                  # Flask app: routes, catalog fetch, session cart
+├── app.py                  # Flask app: routes, catalog fetch, session cart, UI variants
 ├── requirements.txt        # flask, requests
 ├── README.md
+├── static/
+│   └── style.css           # layout, scoped per variant via the <body> class
 └── templates/
+    ├── base.html           # header nav + flash (variant-dependent)
     ├── products.html       # product grid (GET /)
     ├── cart.html           # cart table (GET /cart)
     └── checkout.html       # form (GET) + confirmation (POST)
@@ -202,8 +259,6 @@ Its README documents:
 - test isolation via session reset,
 - the demo flow used by the framework.
 
-If a route or hook changes here, update the test-repo README in the same change.
-
-## License
-
-Not yet chosen. A `LICENSE` file will be added before any public release.
+The self-healing test framework wich uses the UI variants lives at 
+[`ai-native-qa-automation`](https://github.com/fransuarez/ai-native-qa-automation).
+ 

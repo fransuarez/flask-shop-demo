@@ -6,18 +6,31 @@
   <title>{% block title %}Demo Shop{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-<body>
+<body class="{{ ui_variant|default('') }}">
   <header class="site-header">
     <a href="{{ url_for('products') }}">Demo Shop</a>
+    {% if ui_variant == 'v2-restructure' %}
+    <nav aria-label="Main">
+      <ul>
+        <li><a href="{{ url_for('products') }}">Products</a></li>
+        <li><a href="{{ url_for('cart') }}" data-testid="cart-link"><span>Cart</span></a></li>
+      </ul>
+    </nav>
+    {% else %}
     <nav>
       <a href="{{ url_for('products') }}">Products</a>
       <a href="{{ url_for('cart') }}" data-testid="cart-link">Cart</a>
     </nav>
+    {% endif %}
   </header>
 
   <main class="container">
     {% for category, message in get_flashed_messages(with_categories=true) %}
+      {% if ui_variant == 'v2-restructure' %}
+      <div role="alert" class="notice {{ category }}" data-testid="flash" data-category="{{ category }}"><strong>{{ message }}</strong></div>
+      {% else %}
       <p class="notice {{ category }}" data-testid="flash" data-category="{{ category }}">{{ message }}</p>
+      {% endif %}
     {% endfor %}
     {% block content %}{% endblock %}
   </main>
