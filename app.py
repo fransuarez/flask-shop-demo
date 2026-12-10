@@ -3,12 +3,18 @@ import re
 from decimal import Decimal, InvalidOperation
 
 import requests
-from flask import Flask, abort, flash, redirect, render_template, request, session, url_for
+from flask import Flask, abort, flash, jsonify, redirect, render_template, request, session, url_for
+from flask_login import LoginManager, UserMixin, login_user, logout_user, current_user, login_required
 
+from auth import create_token, require_role, USERS
 
 app = Flask(__name__)
 #app.secret_key = os.environ.get("FLASK_SECRET_KEY", "dev-only-change-me")
 app.secret_key = "poc-secret-key"  # fine for a local PoC
+
+login_manager = LoginManager()
+login_manager.init_app(app)
+login_manager.login_view = "login"
 
 # Catalog endpoint. Override with FAKESTORE_BASE_URL (e.g. a local stub in CI).
 FAKE_STORE = os.environ.get("FAKESTORE_BASE_URL", "https://fakestoreapi.com").rstrip("/") + "/products"
@@ -64,6 +70,16 @@ def _apply_variant(html):
         return _STRIP_RE.sub("", html)
     return html
 
+@login_manager.user_loader
+def load_user(user_id):
+    stored = USERS.get(user_id)
+    if not stored:
+        return None
+    _, role = stored
+    user = UserMixin()
+    user.id = user_id
+    user.role = role
+    return user
 
 @app.context_processor
 def inject_ui_variant():
@@ -78,11 +94,43 @@ def ui_variant_hook(response):
         response.set_data(_apply_variant(response.get_data(as_text=True)))
     return response
 
-
 @app.get("/health")
 def health():
     return {"status": "ok", "variant": UI_VARIANT}
 
+@app.post("/login")
+def login():
+    data = request.get_json(silent=True) or {}
+    username = data.get("username", "").strip()
+    password = data.get("password", "")
+
+    if username not in USERS:
+        return jsonify({"error": "Invalid credentials"}), 401
+
+    stored_password, role = USERS[username]
+    if password != stored_password:
+        return jsonify({"error": "Invalid credentials"}), 401
+
+    # Log the user in for Flask-Login
+    user = UserMixin()
+    user.id = username
+    user.role = role
+    login_user(user)
+
+    token = create_token(username, role)
+    return jsonify({"token": token, "role": role})
+
+
+# Admin-only endpoint
+@app.get("/admin/dashboard")
+@login_required
+@require_role("admin")
+def admin_dashboard():
+    return jsonify({
+        "message": "Admin dashboard",
+        "user": current_user.id,
+        "role": current_user.role
+    })
 
 def fetch_products():
     response = requests.get(FAKE_STORE, timeout=10)
