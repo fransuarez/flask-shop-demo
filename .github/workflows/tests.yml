@@ -31,4 +31,4 @@ jobs:
           python -c "import app; print(app.__file__)"
 
       - name: Run tests
-        run: pytest -m pytest
+        run: python -m pytest
