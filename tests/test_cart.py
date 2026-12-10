@@ -1,4 +1,10 @@
 import pytest
+import sys
+from pathlib import Path
+
+# Add project root to Python path so we can import app.py
+sys.path.insert(0, str(Path(__file__).parent.parent))
+
 import app as shop
 
 
@@ -32,3 +38,4 @@ def test_add_known_product_to_cart(client):
 
     response = client.get("/cart")
     assert b"Test Product" in response.data
+
